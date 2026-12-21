@@ -1267,20 +1267,22 @@ async function exportPdf(){
   const evaluationByStudent = new Map(evaluations.map(evaluation=>[evaluation.evaluator_id, evaluation]));
   const evaluationSections = [...groups].sort((a,b)=>a.group_no-b.group_no).map(group => {
     const members = groupStudents(group.group_no);
-    const memberHeaders = members.map(member=>`<th style="padding:6px 4px;border:1px solid #D9E2E6;text-align:center;white-space:nowrap">${esc(member.name)}</th>`).join("");
-    const rows = members.map(evaluator => {
-      const evaluation = evaluationByStudent.get(evaluator.student_id);
-      const scores = evaluation?.scores || {};
-      const scoreCells = members.map(member => `<td style="padding:6px 4px;border:1px solid #D9E2E6;text-align:center">${scores[member.student_id] === undefined ? "—" : esc(String(scores[member.student_id]))}</td>`).join("");
-      const average = averageReceivedScore(evaluator.student_id, members, evaluationByStudent);
-      return `<tr><td style="padding:6px;border:1px solid #D9E2E6;font-weight:700;white-space:nowrap">${esc(evaluator.name)}</td>${scoreCells}<td style="padding:6px;border:1px solid #D9E2E6;text-align:center;font-weight:700">${average}</td><td style="padding:6px;border:1px solid #D9E2E6;line-height:1.45">${evaluation ? esc(evaluation.feedback || "—") : "未填寫"}</td></tr>`;
+    const memberHeaders = members.map(rater=>`<th style="padding:6px 4px;border:1px solid #D9E2E6;text-align:center;white-space:nowrap">${esc(rater.name)}</th>`).join("");
+    const rows = members.map(target => {
+      const ownEvaluation = evaluationByStudent.get(target.student_id);
+      const scoreCells = members.map(rater => {
+        const score = evaluationByStudent.get(rater.student_id)?.scores?.[target.student_id];
+        return `<td style="padding:6px 4px;border:1px solid #D9E2E6;text-align:center">${score === undefined || score === null || score === "" ? "—" : esc(String(score))}</td>`;
+      }).join("");
+      const average = averageReceivedScore(target.student_id, members, evaluationByStudent);
+      return `<tr><td style="padding:6px;border:1px solid #D9E2E6;font-weight:700;white-space:nowrap">${esc(target.name)}</td>${scoreCells}<td style="padding:6px;border:1px solid #D9E2E6;text-align:center;font-weight:700">${average}</td><td style="padding:6px;border:1px solid #D9E2E6;line-height:1.45">${ownEvaluation ? esc(ownEvaluation.feedback || "—") : "未填寫"}</td></tr>`;
     }).join("") || `<tr><td colspan="${members.length+3}" style="padding:7px;border:1px solid #D9E2E6">目前尚無學生資料</td></tr>`;
-    return `<section style="page-break-inside:avoid;margin:0 0 22px"><div style="display:flex;justify-content:space-between;align-items:end;border-bottom:2px solid #416D85;padding-bottom:5px;margin-bottom:7px"><h3 style="margin:0;color:#416D85;font-size:17px">${esc(group.name)}</h3><span style="font-size:11px;color:#687070">主題：${esc(group.topic || "尚未設定小組主題")}</span></div><table style="width:100%;border-collapse:collapse;font-size:10px;table-layout:auto"><thead><tr style="background:#EAF1F4"><th style="padding:6px;border:1px solid #D9E2E6;text-align:left;white-space:nowrap">姓名／評分</th>${memberHeaders}<th style="padding:6px 4px;border:1px solid #D9E2E6;white-space:nowrap">得分平均</th><th style="padding:6px;border:1px solid #D9E2E6;text-align:left;min-width:180px">建議與回饋</th></tr></thead><tbody>${rows}</tbody></table></section>`;
+    return `<section style="page-break-inside:avoid;margin:0 0 22px"><div style="display:flex;justify-content:space-between;align-items:end;border-bottom:2px solid #416D85;padding-bottom:5px;margin-bottom:7px"><h3 style="margin:0;color:#416D85;font-size:17px">${esc(group.name)}</h3><span style="font-size:11px;color:#687070">主題：${esc(group.topic || "尚未設定小組主題")}</span></div><table style="width:100%;border-collapse:collapse;font-size:10px;table-layout:auto"><thead><tr style="background:#EAF1F4"><th style="padding:6px;border:1px solid #D9E2E6;text-align:left;white-space:nowrap">受評者＼評分者</th>${memberHeaders}<th style="padding:6px 4px;border:1px solid #D9E2E6;white-space:nowrap">得分平均</th><th style="padding:6px;border:1px solid #D9E2E6;text-align:left;min-width:180px">建議與回饋（該生填寫）</th></tr></thead><tbody>${rows}</tbody></table></section>`;
   }).join("") || '<p style="color:#687070">目前尚無分組資料。</p>';
   const report = $("print-report");
   report.innerHTML = `<div style="border-bottom:4px solid #416D85;padding-bottom:15px"><div style="font-size:13px;color:#416D85;font-weight:700;letter-spacing:2px">CLASSROOM HUB / REPORT</div>
     <h1 style="font-size:28px;margin:10px 0 5px">${esc(COURSE_NAME)}｜成果報告（${viewingTermKey==="midterm"?"期中":"期末"}）</h1><p style="color:#687070;margin:0;font-size:11px">產出時間：${new Date().toLocaleString("zh-TW")}</p></div>
-    <h2 style="font-size:20px;margin:25px 0 10px;color:#416D85">一、組內自評表</h2><p style="font-size:11px;color:#687070;margin:0 0 14px">直列為填寫自評的同學，橫列為該組成員得到的分數；「得分平均」為各組員對該位同學所給分數之平均。</p>${evaluationSections}
+    <h2 style="font-size:20px;margin:25px 0 10px;color:#416D85">一、組內自評表</h2><p style="font-size:11px;color:#687070;margin:0 0 14px">橫列為被評分的同學，直欄為給分的評分者；「得分平均」即為該橫列所有有效分數之平均，右側為該位同學填寫的建議與回饋。</p>${evaluationSections}
     <h2 style="font-size:20px;margin:28px 0 10px;color:#416D85">二、小組票選</h2>
     <table style="width:100%;border-collapse:collapse;font-size:11px"><thead><tr style="background:#EAF1F4"><th style="padding:7px;border:1px solid #D9E2E6;text-align:center">排名</th><th style="padding:7px;border:1px solid #D9E2E6;text-align:left">組別</th><th style="padding:7px;border:1px solid #D9E2E6;text-align:left">主題</th><th style="padding:7px;border:1px solid #D9E2E6;text-align:center">票數</th></tr></thead><tbody>${ranked.map((group,index)=>`<tr><td style="padding:7px;border:1px solid #D9E2E6;text-align:center;font-weight:700">${index+1}</td><td style="padding:7px;border:1px solid #D9E2E6">${esc(group.name)}</td><td style="padding:7px;border:1px solid #D9E2E6">${esc(group.topic || "尚未設定小組主題")}</td><td style="padding:7px;border:1px solid #D9E2E6;text-align:center;font-weight:700">${voteTotals[group.group_no]||0}</td></tr>`).join("") || '<tr><td colspan="4" style="padding:7px;border:1px solid #D9E2E6">目前尚無分組資料。</td></tr>'}</tbody></table>
     <h2 style="font-size:20px;margin:28px 0 10px;color:#416D85">三、票選回饋</h2><p style="font-size:11px;color:#687070">本區不顯示姓名、學號或組別，以保護同學隱私。</p>
