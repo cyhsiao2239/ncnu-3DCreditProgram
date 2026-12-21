@@ -851,6 +851,15 @@ async function renderTeacherControls(){
 /* ---------------------------------------------------------------------------
    教師：教材編輯區（即時戰報 / 自評名冊 / 投票紀錄）
 --------------------------------------------------------------------------- */
+function averageReceivedScore(targetStudentId, members, evaluationByStudent){
+  const values = members
+    .map(rater => evaluationByStudent.get(rater.student_id)?.scores?.[targetStudentId])
+    .filter(value => value !== undefined && value !== null && value !== "")
+    .map(Number)
+    .filter(Number.isFinite);
+  return values.length ? (values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(1) : "—";
+}
+
 let lastAdminData = null;
 async function renderAdmin(){
   const term = await fetchTermByKey(viewingTermKey, viewingAcademicYear);
@@ -871,11 +880,14 @@ async function renderAdmin(){
   const ranked = [...(groups||[])].sort((a,b)=>(voteTotals[b.group_no]||0)-(voteTotals[a.group_no]||0));
   const maxVote = Math.max(1, ...ranked.map(g=>voteTotals[g.group_no]||0));
 
+  const evaluationByStudent = new Map((evaluations||[]).map(ev => [ev.evaluator_id, ev]));
   const evalRows = (students||[]).map(s => {
-    const e = (evaluations||[]).find(ev=>ev.evaluator_id===s.student_id);
-    const vals = e ? Object.values(e.scores).map(Number) : [];
+    const e = evaluationByStudent.get(s.student_id);
+    const groupMembers = (s.group_no !== null && s.group_no !== undefined)
+      ? (students||[]).filter(member => Number(member.group_no) === Number(s.group_no))
+      : [];
     const details = e ? Object.entries(e.scores).map(([sid,score])=>`${esc(nameOf(sid))}：${score} 分`).join("、") : "—";
-    const avg = vals.length ? (vals.reduce((a,b)=>a+b,0)/vals.length).toFixed(1) : "—";
+    const avg = averageReceivedScore(s.student_id, groupMembers, evaluationByStudent);
     return `<tr class="border-b border-line last:border-0"><td class="px-3 py-3 font-bold">${esc(s.name)}</td><td class="px-3 py-3 text-muted">${esc(groupNameOf(s.group_no))}</td>
       <td class="px-3 py-3"><span class="rounded-full ${e?'bg-green-100 text-green-700':'bg-canvas text-muted'} px-2.5 py-1 text-xs font-bold">${e?'已完成':'未填寫'}</span></td>
       <td class="px-3 py-3 font-black text-brand">${avg}</td><td class="max-w-sm px-3 py-3 text-sm leading-6 text-muted">${details}</td>
@@ -1251,7 +1263,7 @@ async function exportPdf(){
   for(const v of votes) for(const gn of v.selected_groups) voteTotals[gn]=(voteTotals[gn]||0)+1;
   const ranked = [...groups].sort((a,b)=>(voteTotals[b.group_no]||0)-(voteTotals[a.group_no]||0) || a.group_no-b.group_no);
   const feedbackRows = votes.filter(v=>v.feedback && v.feedback.trim()).map((v,i)=>`<tr><td style="padding:7px;border:1px solid #D9E2E6;vertical-align:top">匿名回饋 ${i+1}</td><td style="padding:7px;border:1px solid #D9E2E6;line-height:1.55">${esc(v.feedback)}</td></tr>`).join("") || '<tr><td colspan="2" style="padding:7px;border:1px solid #D9E2E6">目前尚無投票後回饋</td></tr>';
-  const groupStudents = groupNo => students.filter(student=>student.group_no===groupNo);
+  const groupStudents = groupNo => students.filter(student => Number(student.group_no) === Number(groupNo));
   const evaluationByStudent = new Map(evaluations.map(evaluation=>[evaluation.evaluator_id, evaluation]));
   const evaluationSections = [...groups].sort((a,b)=>a.group_no-b.group_no).map(group => {
     const members = groupStudents(group.group_no);
@@ -1260,16 +1272,15 @@ async function exportPdf(){
       const evaluation = evaluationByStudent.get(evaluator.student_id);
       const scores = evaluation?.scores || {};
       const scoreCells = members.map(member => `<td style="padding:6px 4px;border:1px solid #D9E2E6;text-align:center">${scores[member.student_id] === undefined ? "—" : esc(String(scores[member.student_id]))}</td>`).join("");
-      const values = Object.values(scores).map(Number).filter(Number.isFinite);
-      const average = values.length ? (values.reduce((sum,value)=>sum+value,0)/values.length).toFixed(1) : "—";
+      const average = averageReceivedScore(evaluator.student_id, members, evaluationByStudent);
       return `<tr><td style="padding:6px;border:1px solid #D9E2E6;font-weight:700;white-space:nowrap">${esc(evaluator.name)}</td>${scoreCells}<td style="padding:6px;border:1px solid #D9E2E6;text-align:center;font-weight:700">${average}</td><td style="padding:6px;border:1px solid #D9E2E6;line-height:1.45">${evaluation ? esc(evaluation.feedback || "—") : "未填寫"}</td></tr>`;
     }).join("") || `<tr><td colspan="${members.length+3}" style="padding:7px;border:1px solid #D9E2E6">目前尚無學生資料</td></tr>`;
-    return `<section style="page-break-inside:avoid;margin:0 0 22px"><div style="display:flex;justify-content:space-between;align-items:end;border-bottom:2px solid #416D85;padding-bottom:5px;margin-bottom:7px"><h3 style="margin:0;color:#416D85;font-size:17px">${esc(group.name)}</h3><span style="font-size:11px;color:#687070">主題：${esc(group.topic || "尚未設定小組主題")}</span></div><table style="width:100%;border-collapse:collapse;font-size:10px;table-layout:auto"><thead><tr style="background:#EAF1F4"><th style="padding:6px;border:1px solid #D9E2E6;text-align:left;white-space:nowrap">姓名／評分</th>${memberHeaders}<th style="padding:6px 4px;border:1px solid #D9E2E6;white-space:nowrap">平均</th><th style="padding:6px;border:1px solid #D9E2E6;text-align:left;min-width:180px">建議與回饋</th></tr></thead><tbody>${rows}</tbody></table></section>`;
+    return `<section style="page-break-inside:avoid;margin:0 0 22px"><div style="display:flex;justify-content:space-between;align-items:end;border-bottom:2px solid #416D85;padding-bottom:5px;margin-bottom:7px"><h3 style="margin:0;color:#416D85;font-size:17px">${esc(group.name)}</h3><span style="font-size:11px;color:#687070">主題：${esc(group.topic || "尚未設定小組主題")}</span></div><table style="width:100%;border-collapse:collapse;font-size:10px;table-layout:auto"><thead><tr style="background:#EAF1F4"><th style="padding:6px;border:1px solid #D9E2E6;text-align:left;white-space:nowrap">姓名／評分</th>${memberHeaders}<th style="padding:6px 4px;border:1px solid #D9E2E6;white-space:nowrap">得分平均</th><th style="padding:6px;border:1px solid #D9E2E6;text-align:left;min-width:180px">建議與回饋</th></tr></thead><tbody>${rows}</tbody></table></section>`;
   }).join("") || '<p style="color:#687070">目前尚無分組資料。</p>';
   const report = $("print-report");
   report.innerHTML = `<div style="border-bottom:4px solid #416D85;padding-bottom:15px"><div style="font-size:13px;color:#416D85;font-weight:700;letter-spacing:2px">CLASSROOM HUB / REPORT</div>
     <h1 style="font-size:28px;margin:10px 0 5px">${esc(COURSE_NAME)}｜成果報告（${viewingTermKey==="midterm"?"期中":"期末"}）</h1><p style="color:#687070;margin:0;font-size:11px">產出時間：${new Date().toLocaleString("zh-TW")}</p></div>
-    <h2 style="font-size:20px;margin:25px 0 10px;color:#416D85">一、組內自評表</h2><p style="font-size:11px;color:#687070;margin:0 0 14px">直列為填寫自評的同學，橫列為該組成員得到的分數；「平均」為該位同學給出的組內平均分數。</p>${evaluationSections}
+    <h2 style="font-size:20px;margin:25px 0 10px;color:#416D85">一、組內自評表</h2><p style="font-size:11px;color:#687070;margin:0 0 14px">直列為填寫自評的同學，橫列為該組成員得到的分數；「得分平均」為各組員對該位同學所給分數之平均。</p>${evaluationSections}
     <h2 style="font-size:20px;margin:28px 0 10px;color:#416D85">二、小組票選</h2>
     <table style="width:100%;border-collapse:collapse;font-size:11px"><thead><tr style="background:#EAF1F4"><th style="padding:7px;border:1px solid #D9E2E6;text-align:center">排名</th><th style="padding:7px;border:1px solid #D9E2E6;text-align:left">組別</th><th style="padding:7px;border:1px solid #D9E2E6;text-align:left">主題</th><th style="padding:7px;border:1px solid #D9E2E6;text-align:center">票數</th></tr></thead><tbody>${ranked.map((group,index)=>`<tr><td style="padding:7px;border:1px solid #D9E2E6;text-align:center;font-weight:700">${index+1}</td><td style="padding:7px;border:1px solid #D9E2E6">${esc(group.name)}</td><td style="padding:7px;border:1px solid #D9E2E6">${esc(group.topic || "尚未設定小組主題")}</td><td style="padding:7px;border:1px solid #D9E2E6;text-align:center;font-weight:700">${voteTotals[group.group_no]||0}</td></tr>`).join("") || '<tr><td colspan="4" style="padding:7px;border:1px solid #D9E2E6">目前尚無分組資料。</td></tr>'}</tbody></table>
     <h2 style="font-size:20px;margin:28px 0 10px;color:#416D85">三、票選回饋</h2><p style="font-size:11px;color:#687070">本區不顯示姓名、學號或組別，以保護同學隱私。</p>
